@@ -155,6 +155,15 @@ def send_image(to, image_url, caption=""):
 # -------------------------------------------------
 # Webhook endpoint
 # -------------------------------------------------
+
+
+@webhook_bp.route("/webhook", methods=["GET"])
+def verify():
+    if request.args.get("hub.verify_token") == Config.VERIFY_TOKEN:
+        return request.args.get("hub.challenge"), 200
+    return "Forbidden", 403
+
+
 @webhook_bp.route("/webhook", methods=["POST"])
 def webhook():
     data = request.get_json(silent=True)
