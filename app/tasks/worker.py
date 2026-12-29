@@ -1,9 +1,14 @@
-import json
-import redis
-import requests
+
 import logging
+import redis
 
 from app.config import Config
+from app.messaging.queue.serializer import QueueSerializer
+from app.messaging.sender import MessageSender
+from app.integrations.meta.client import MetaClient
+from app.integrations.meta.provider import MetaProvider
+from app.integrations.meta.serializer import MetaSerializer
+
 
 QUEUE = "whatsapp_tasks"
 
@@ -11,99 +16,67 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("whatsapp_worker")
 
 
-# -------------------------------------------------
-# WhatsApp headers
-# -------------------------------------------------
-def headers():
-    return {
-        "Content-Type": "application/json",
-        "apikey": f"{Config.WHATSAPP_TOKEN}",
-    }
+def create_message_sender() -> MessageSender:
+    """Build the delivery dependency chain."""
+
+    client = MetaClient(
+        phone_number_id=Config.META_PHONE_NUMBER_ID,
+        access_token=Config.META_ACCESS_TOKEN,
+        api_version=Config.META_API_VERSION,
+    )
+
+    serializer = MetaSerializer()
+
+    provider = MetaProvider(
+        client=client,
+        serializer=serializer,
+    )
+
+    return MessageSender(provider)
 
 
-# -------------------------------------------------
-# Worker loop
-# -------------------------------------------------
 def run():
-    r = redis.Redis(
+    redis_client = redis.Redis(
         host=Config.REDIS_HOST,
         port=Config.REDIS_PORT,
         decode_responses=True,
     )
 
-    session = requests.Session()
-    session.headers.update(headers())
+    queue_serializer = QueueSerializer()
+    message_sender = create_message_sender()
 
-    logger.info("🚀 WhatsApp worker started and waiting for tasks...")
+    logger.info("WhatsApp worker started. Waiting for tasks...")
 
     while True:
         try:
-            _, raw = r.blpop(QUEUE)
-            task = json.loads(raw)
+            result = redis_client.blpop(QUEUE, timeout=0)
 
-            task_type = task.get("type")
-            to = task.get("to")
-
-            if not task_type or not to:
-                logger.warning(f"⚠️ Invalid task skipped: {task}")
+            if result is None:
                 continue
 
-            logger.info(f"➡️ Processing task: {task_type} → {to}")
+            _, raw = result
 
-            # -------------------------
-            # SEND TEXT
-            # -------------------------
-            if task_type == "send_text":
-                response = session.post(
-                    Config.WHATSAPP_API_URL,
-                    json={
-                        "messaging_product": "whatsapp",
-                        "to": to,
-                        "type": "text",
-                        "text": {
-                            "body": task["text"]
-                        },
-                    },
-                    timeout=10,
-                )
+            try:
+                message_request = queue_serializer.deserialize(raw)
+            except (ValueError, TypeError, KeyError) as exc:
+                logger.error("Invalid queue payload: %s | Error: %s", raw, exc)
+                continue
 
-                logger.info(f"✅ Text sent → {response.status_code}")
+            logger.info(
+                "Processing message request for recipient: %s",
+                message_request.recipient,
+            )
 
-            # -------------------------
-            # SEND IMAGE (PUBLIC URL)
-            # -------------------------
-            elif task_type == "send_image":
-                image_url = task.get("image_url")
+            response = message_sender.send(message_request)
 
-                if not image_url:
-                    logger.warning("⚠️ send_image task missing image_url")
-                    continue
-
-                response = session.post(
-                    Config.WHATSAPP_API_URL,
-                    json={
-                        "messaging_product": "whatsapp",
-                        "to": to,
-                        "type": "image",
-                        "image": {
-                            "link": image_url,
-                            "caption": task.get("caption", ""),
-                        },
-                    },
-                    timeout=10,
-                )
-
-                logger.info(f"🖼️ Image sent → {response.status_code}")
-
-            else:
-                logger.warning(f"⚠️ Unknown task type: {task_type}")
+            logger.info(
+                "Meta accepted message request: %s",
+                response,
+            )
 
         except Exception:
-            logger.exception("🔥 Worker crashed while processing task")
+            logger.exception("Error while processing WhatsApp task")
 
 
-# -------------------------------------------------
-# Entry
-# -------------------------------------------------
 if __name__ == "__main__":
     run()

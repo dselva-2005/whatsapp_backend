@@ -15,6 +15,8 @@ from app.db import (
     can_send_image,
     increment_sent,
 )
+from app.messaging.manager import MessageManager
+from app.messaging.request import MessageRequest
 
 webhook_bp = Blueprint("webhook", __name__)
 
@@ -131,26 +133,37 @@ def generate_coupon(name: str, phone: str) -> str:
 
 
 # -------------------------------------------------
-# Queue helpers
+# Messaging
 # -------------------------------------------------
-def send_text(to, text):
+
+message_manager = MessageManager()
+
+
+def send_text(to: str, text: str):
+    message = message_manager.create_text(text)
+
+    message_request = MessageRequest(
+        recipient=to,
+        message=message
+    )
+
     logger.info(f"📤 Queue text → {to} | '{text[:40]}...'")
-    enqueue({
-        "type": "send_text",
-        "to": to,
-        "text": text,
-    })
+    enqueue(message_request)
 
 
-def send_image(to, image_url, caption=""):
+def send_image(to: str, image_url: str, caption: str = ""):
+    message = message_manager.create_image(
+        image_url=image_url,
+        caption=caption
+    )
+
+    message_request = MessageRequest(
+        recipient=to,
+        message=message
+    )
+
     logger.info(f"📤 Queue image → {to} | {image_url}")
-    enqueue({
-        "type": "send_image",
-        "to": to,
-        "image_url": image_url,
-        "caption": caption,
-    })
-
+    enqueue(message_request)
 
 # -------------------------------------------------
 # Webhook endpoint
