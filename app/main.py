@@ -1,13 +1,22 @@
 from flask import Flask
 from app.config import Config
+from pathlib import Path
 from app.handlers.webhook import webhook_bp
 from app.handlers.admin import admin_bp
 from app.db import init_db
 from app.handlers.qr import qr_bp
 
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
 def create_app():
-    app = Flask(__name__)
+    app = Flask(
+        __name__,
+        static_folder=str(PROJECT_ROOT / "static"),
+        static_url_path="/static"
+    )
     app.config.from_object(Config)
+    
 
     init_db()
 
