@@ -3,6 +3,10 @@ from app.messaging.messages.base import Message
 
 
 def deserialize_message(payload: dict) -> Message:
+
+    if not isinstance(payload, dict):
+        raise TypeError("Message payload must be a dictionary")
+
     message_type = payload.get("type")
 
     if message_type == "text":

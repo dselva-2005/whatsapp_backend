@@ -7,8 +7,13 @@ class TextMessage(Message):
     body: str
 
     def __post_init__(self):
-        if not isinstance(self.body, str) or not self.body.strip():
+        if not isinstance(self.body, str):
+            raise TypeError("Text message body must be a string")
+
+        if not self.body.strip():
             raise ValueError("Text message cannot be empty")
+
+        object.__setattr__(self, "body", self.body.strip())
 
     def to_payload(self) -> dict:
         return {
