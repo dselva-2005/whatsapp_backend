@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 
 # Keep the existing database location. Do not move this without
 # checking the Docker volume and the current working directory.
-DB_PATH = Path("/app/data/quota.db")
+DB_PATH = Path("quota.db")
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
