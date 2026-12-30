@@ -6,12 +6,13 @@ from app.messaging.messages.codec import deserialize_message
 
 class QueueSerializer:
 
-    VERSION = 1
+    VERSION = 2
 
     def serialize(self, request: MessageRequest) -> str:
         payload = {
             "version": self.VERSION,
             "recipient": request.recipient,
+            "phone_number_id": request.phone_number_id,
             "message": request.message.to_payload()
         }
 
@@ -33,5 +34,6 @@ class QueueSerializer:
 
         return MessageRequest(
             recipient=payload["recipient"],
-            message=message
+            message=message,
+            phone_number_id=payload["phone_number_id"]
         )

@@ -30,7 +30,6 @@ def create_message_sender() -> MessageSender:
     """Construct the message delivery dependency chain."""
 
     client = MetaClient(
-        phone_number_id=Config.META_PHONE_NUMBER_ID,
         access_token=Config.META_ACCESS_TOKEN,
         api_version=Config.META_API_VERSION,
     )

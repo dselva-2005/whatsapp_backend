@@ -1,3 +1,4 @@
+
 import logging
 import os
 import time
@@ -161,20 +162,34 @@ def generate_coupon(name: str, phone: str) -> str:
 # Messaging
 # -------------------------------------------------
 
-def send_text(to: str, text: str):
+def send_text(
+    to: str,
+    text: str,
+    phone_number_id: str,
+):
     message = message_manager.create_text(text)
 
     message_request = MessageRequest(
         recipient=to,
         message=message,
+        phone_number_id=phone_number_id,
     )
 
-    logger.info("Queueing text message for %s", to)
+    logger.info(
+        "Queueing text message | recipient=%s | sender_id=%s",
+        to,
+        phone_number_id,
+    )
 
     enqueue(message_request)
 
 
-def send_image(to: str, image_url: str, caption: str = ""):
+def send_image(
+    to: str,
+    image_url: str,
+    phone_number_id: str,
+    caption: str = "",
+):
     message = message_manager.create_image(
         image_url=image_url,
         caption=caption,
@@ -183,9 +198,14 @@ def send_image(to: str, image_url: str, caption: str = ""):
     message_request = MessageRequest(
         recipient=to,
         message=message,
+        phone_number_id=phone_number_id,
     )
 
-    logger.info("Queueing image message for %s: %s", to, image_url)
+    logger.info(
+        "Queueing image message | recipient=%s | sender_id=%s",
+        to,
+        phone_number_id,
+    )
 
     enqueue(message_request)
 
@@ -194,7 +214,11 @@ def send_image(to: str, image_url: str, caption: str = ""):
 # Coupon issuance
 # -------------------------------------------------
 
-def issue_coupon(phone: str, name: str):
+def issue_coupon(
+    phone: str,
+    name: str,
+    phone_number_id: str,
+):
     """
     Reserve a coupon or retry an existing failed coupon.
 
@@ -210,6 +234,7 @@ def issue_coupon(phone: str, name: str):
         send_text(
             phone,
             "🚫 இன்று கூப்பன் அளவு முடிந்துவிட்டது.",
+            phone_number_id,
         )
         return
 
@@ -238,6 +263,7 @@ def issue_coupon(phone: str, name: str):
             send_text(
                 phone,
                 "நீங்கள் ஏற்கனவே கூப்பனுக்கு பதிவு செய்துவிட்டீர்கள்!",
+                phone_number_id,
             )
             return
 
@@ -255,11 +281,13 @@ def issue_coupon(phone: str, name: str):
         send_text(
             phone,
             "🎉 கலிபா ஹைடெக் மொபைல்ஸ் திறப்பு விழா ஆஃபர் உறுதி செய்யப்பட்டது!",
+            phone_number_id,
         )
 
         send_image(
             phone,
             image_url,
+            phone_number_id,
             "🎟️ இந்த கூப்பனை கடையில் காட்டவும்",
         )
 
@@ -280,7 +308,10 @@ def issue_coupon(phone: str, name: str):
 # Incoming message processing
 # -------------------------------------------------
 
-def process_incoming_message(message: dict):
+def process_incoming_message(
+    message: dict,
+    phone_number_id: str,
+):
     message_id = message.get("id")
 
     if message_id:
@@ -292,7 +323,10 @@ def process_incoming_message(message: dict):
             return
 
     try:
-        _process_incoming_message(message)
+        _process_incoming_message(
+            message,
+            phone_number_id,
+        )
 
         if message_id:
             complete_message(message_id)
@@ -304,14 +338,18 @@ def process_incoming_message(message: dict):
         raise
 
 
-def _process_incoming_message(message: dict):
+def _process_incoming_message(
+    message: dict,
+    phone_number_id: str,
+):
     from_number = message["from"]
     msg_type = message["type"]
 
     logger.info(
-        "Incoming message from %s | type=%s",
+        "Incoming message | recipient=%s | type=%s | sender_id=%s",
         from_number,
         msg_type,
+        phone_number_id,
     )
 
     user = user_manager.get_user(from_number)
@@ -350,6 +388,7 @@ def _process_incoming_message(message: dict):
         send_text(
             from_number,
             "வணக்கம் கலிபா ஹைடெக் மொபைல்ஸ் திறப்பு விழா ஆஃபர் பெற உங்களது பெயரை உள்ளிடவும்",
+            phone_number_id,
         )
 
         return
@@ -369,6 +408,7 @@ def _process_incoming_message(message: dict):
             send_text(
                 from_number,
                 "தயவுசெய்து உங்களது பெயரை உள்ளிடவும்.",
+                phone_number_id,
             )
             return
 
@@ -379,7 +419,11 @@ def _process_incoming_message(message: dict):
 
         logger.info("User registration completed")
 
-        issue_coupon(from_number, name)
+        issue_coupon(
+            from_number,
+            name,
+            phone_number_id,
+        )
         return
 
     # -------------------------------------------------
@@ -404,7 +448,12 @@ def _process_incoming_message(message: dict):
                 return
 
             logger.info("User has no coupon; attempting issuance again")
-            issue_coupon(from_number, user.name)
+
+            issue_coupon(
+                from_number,
+                user.name,
+                phone_number_id,
+            )
             return
 
         logger.info(
@@ -415,6 +464,7 @@ def _process_incoming_message(message: dict):
         send_text(
             from_number,
             "நீங்கள் ஏற்கனவே கூப்பனுக்கு பதிவு செய்துவிட்டீர்கள்!",
+            phone_number_id,
         )
 
         return
@@ -460,8 +510,20 @@ def handle_event(payload: dict):
         for change in entry.get("changes", []):
             value = change.get("value", {})
 
+            metadata = value.get("metadata", {})
+            phone_number_id = metadata.get("phone_number_id")
+
+            if not phone_number_id:
+                logger.warning(
+                    "Webhook missing phone_number_id; skipping change"
+                )
+                continue
+
             for message in value.get("messages", []):
-                process_incoming_message(message)
+                process_incoming_message(
+                    message,
+                    phone_number_id,
+                )
 
             for status in value.get("statuses", []):
                 process_status(status)

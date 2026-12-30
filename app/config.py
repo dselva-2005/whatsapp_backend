@@ -8,7 +8,7 @@ class Config:
 
     # Meta WhatsApp Cloud API
     META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "")
-    META_PHONE_NUMBER_ID = os.getenv("META_PHONE_NUMBER_ID", "")
+    # META_PHONE_NUMBER_ID = os.getenv("META_PHONE_NUMBER_ID", "")
     META_API_VERSION = os.getenv("META_API_VERSION", "")
 
     # Application

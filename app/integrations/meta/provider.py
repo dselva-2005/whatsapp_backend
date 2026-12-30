@@ -18,4 +18,7 @@ class MetaProvider(WhatsAppProvider):
     def send(self, request: MessageRequest) -> dict:
         payload = self._serializer.serialize(request)
 
-        return self._client.send_message(payload)
+        return self._client.send_message(
+            phone_number_id=request.phone_number_id,
+            payload=payload,
+        )

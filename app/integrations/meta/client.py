@@ -1,4 +1,3 @@
-
 import requests
 
 
@@ -10,23 +9,18 @@ class MetaClient:
 
     def __init__(
         self,
-        phone_number_id: str,
         access_token: str,
         api_version: str,
         timeout: int = 15
     ):
-        if not phone_number_id:
-            raise ValueError("Meta phone number ID is required")
-
         if not access_token:
             raise ValueError("Meta access token is required")
 
         if not api_version:
             raise ValueError("Meta API version is required")
 
-        self.endpoint = (
-            f"https://graph.facebook.com/"
-            f"{api_version}/{phone_number_id}/messages"
+        self.base_url = (
+            f"https://graph.facebook.com/{api_version}"
         )
 
         self.timeout = timeout
@@ -37,10 +31,22 @@ class MetaClient:
             "Content-Type": "application/json"
         })
 
-    def send_message(self, payload: dict) -> dict:
+    def send_message(
+        self,
+        phone_number_id: str,
+        payload: dict
+    ) -> dict:
+
+        if not phone_number_id:
+            raise ValueError("Meta phone number ID is required")
+
+        endpoint = (
+            f"{self.base_url}/{phone_number_id}/messages"
+        )
+
         try:
             response = self.session.post(
-                self.endpoint,
+                endpoint,
                 json=payload,
                 timeout=self.timeout
             )
