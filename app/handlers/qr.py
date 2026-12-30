@@ -1,38 +1,38 @@
 from flask import Blueprint, jsonify
-from app.db import get_user, redeem_user
+
+from app.coupons.manager import CouponManager
+from app.coupons.repository import CouponRepository
+
 
 qr_bp = Blueprint("qr", __name__)
 
-# -------------------------------
-# READ-ONLY: QR STATUS
-# -------------------------------
+coupon_manager = CouponManager(CouponRepository())
+
+
 @qr_bp.route("/api/qr/status/<phone>", methods=["GET"])
 def qr_status(phone):
-    user = get_user(phone)
+    coupon = coupon_manager.get_coupon(phone)
 
-    if not user:
+    if coupon is None:
         return jsonify({
             "status": "not_found",
-            "can_redeem": False
+            "can_redeem": False,
         }), 404
 
-    name, state, redeemed_at = user
+    can_redeem = coupon.status.value in {"DELIVERED", "READ"}
 
     return jsonify({
-        "phone": phone,
-        "name": name,
-        "state": state,
-        "can_redeem": state == "COMPLETED",
-        "redeemed_at": redeemed_at  # null if not redeemed
-    })
+        "phone": coupon.phone,
+        "coupon_id": coupon.id,
+        "status": coupon.status.value.lower(),
+        "can_redeem": can_redeem,
+        "redeemed_at": coupon.redeemed_at,
+    }), 200
 
 
-# -------------------------------
-# MUTATION: REDEEM
-# -------------------------------
 @qr_bp.route("/api/qr/redeem/<phone>", methods=["POST"])
 def qr_redeem(phone):
-    result = redeem_user(phone)
+    result = coupon_manager.redeem(phone)
 
     if result == "NOT_FOUND":
         return jsonify({"status": "not_found"}), 404
