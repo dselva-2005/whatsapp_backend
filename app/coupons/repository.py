@@ -1,3 +1,4 @@
+
 from app.db import get_conn
 from app.coupons.models import (
     Coupon,
@@ -153,19 +154,90 @@ class CouponRepository:
                 conn.rollback()
                 raise
 
-    def update_status(
+    def transition_status(
         self,
         phone: str,
         status: CouponStatus,
+        allowed_from: set[CouponStatus],
     ) -> bool:
+        """
+        Atomically transition a coupon only if its current
+        status is in allowed_from.
+        """
+        if not allowed_from:
+            return False
+
+        placeholders = ", ".join("?" for _ in allowed_from)
+
+        values = [status.value, phone]
+        values.extend(item.value for item in allowed_from)
+
+        with get_conn() as conn:
+            cursor = conn.execute(
+                f"""
+                UPDATE coupons
+                SET status = ?
+                WHERE phone = ?
+                AND status IN ({placeholders})
+                """,
+                values,
+            )
+
+            return cursor.rowcount > 0
+
+    def accept(
+        self,
+        phone: str,
+        wamid: str,
+    ) -> bool:
+        """
+        Atomically save the WAMID and transition QUEUED -> ACCEPTED.
+        """
         with get_conn() as conn:
             cursor = conn.execute(
                 """
                 UPDATE coupons
-                SET status = ?
+                SET wamid = ?,
+                    status = ?
                 WHERE phone = ?
+                AND status = ?
                 """,
-                (status.value, phone),
+                (
+                    wamid,
+                    CouponStatus.ACCEPTED.value,
+                    phone,
+                    CouponStatus.QUEUED.value,
+                ),
+            )
+
+            return cursor.rowcount > 0
+
+    def transition_status_by_wamid(
+        self,
+        wamid: str,
+        status: CouponStatus,
+        allowed_from: set[CouponStatus],
+    ) -> bool:
+        """
+        Atomically transition a coupon using its WhatsApp message ID.
+        """
+        if not allowed_from:
+            return False
+
+        placeholders = ", ".join("?" for _ in allowed_from)
+
+        values = [status.value, wamid]
+        values.extend(item.value for item in allowed_from)
+
+        with get_conn() as conn:
+            cursor = conn.execute(
+                f"""
+                UPDATE coupons
+                SET status = ?
+                WHERE wamid = ?
+                AND status IN ({placeholders})
+                """,
+                values,
             )
 
             return cursor.rowcount > 0
@@ -179,36 +251,6 @@ class CouponRepository:
                 WHERE phone = ?
                 """,
                 (image_path, phone),
-            )
-
-            return cursor.rowcount > 0
-
-    def update_wamid(self, phone: str, wamid: str) -> bool:
-        with get_conn() as conn:
-            cursor = conn.execute(
-                """
-                UPDATE coupons
-                SET wamid = ?
-                WHERE phone = ?
-                """,
-                (wamid, phone),
-            )
-
-            return cursor.rowcount > 0
-
-    def update_status_by_wamid(
-        self,
-        wamid: str,
-        status: CouponStatus,
-    ) -> bool:
-        with get_conn() as conn:
-            cursor = conn.execute(
-                """
-                UPDATE coupons
-                SET status = ?
-                WHERE wamid = ?
-                """,
-                (status.value, wamid),
             )
 
             return cursor.rowcount > 0

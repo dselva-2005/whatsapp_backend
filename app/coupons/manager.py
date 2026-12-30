@@ -1,10 +1,10 @@
+
 from datetime import datetime, timezone
 
 from app.coupons.models import (
     Coupon,
     CouponStatus,
     CouponReservation,
-    ReservationResult,
 )
 from app.coupons.repository import CouponRepository
 
@@ -40,64 +40,76 @@ class CouponManager:
         return self.repository.update_image_path(phone, image_path)
 
     def mark_queued(self, phone: str) -> bool:
+        allowed_from = {
+            CouponStatus.PENDING,
+            CouponStatus.FAILED,
+        }
+
+        updated = self.repository.transition_status(
+            phone,
+            CouponStatus.QUEUED,
+            allowed_from,
+        )
+
+        if updated:
+            return True
+
         coupon = self.get_coupon(phone)
 
         if coupon is None:
             return False
 
-        if coupon.status not in {
-            CouponStatus.PENDING,
-            CouponStatus.FAILED,
-        }:
-            raise ValueError(
-                f"Cannot queue coupon in {coupon.status.value} state"
-            )
-
-        return self.repository.update_status(
-            phone,
-            CouponStatus.QUEUED,
+        raise ValueError(
+            f"Cannot queue coupon in {coupon.status.value} state"
         )
 
     def mark_accepted(self, phone: str, wamid: str) -> bool:
         if not wamid.strip():
             raise ValueError("WhatsApp message ID cannot be empty")
 
+        updated = self.repository.accept(phone, wamid)
+
+        if updated:
+            return True
+
         coupon = self.get_coupon(phone)
 
         if coupon is None:
             return False
 
-        if coupon.status != CouponStatus.QUEUED:
-            raise ValueError(
-                f"Cannot accept coupon in {coupon.status.value} state"
-            )
-
-        self.repository.update_wamid(phone, wamid)
-
-        return self.repository.update_status(
-            phone,
-            CouponStatus.ACCEPTED,
+        raise ValueError(
+            f"Cannot accept coupon in {coupon.status.value} state"
         )
 
     def mark_failed(self, phone: str) -> bool:
+        terminal_statuses = {
+            CouponStatus.DELIVERED,
+            CouponStatus.READ,
+            CouponStatus.REDEEMED,
+        }
+
+        allowed_from = set(CouponStatus) - terminal_statuses
+
+        updated = self.repository.transition_status(
+            phone,
+            CouponStatus.FAILED,
+            allowed_from,
+        )
+
+        if updated:
+            return True
+
         coupon = self.get_coupon(phone)
 
         if coupon is None:
             return False
 
-        if coupon.status in {
-            CouponStatus.DELIVERED,
-            CouponStatus.READ,
-            CouponStatus.REDEEMED,
-        }:
+        if coupon.status in terminal_statuses:
             raise ValueError(
                 f"Cannot fail coupon in {coupon.status.value} state"
             )
 
-        return self.repository.update_status(
-            phone,
-            CouponStatus.FAILED,
-        )
+        return False
 
     def update_delivery_status(
         self,
@@ -105,7 +117,8 @@ class CouponManager:
         meta_status: str,
     ) -> bool:
         """
-        Translate Meta's status values into our domain statuses.
+        Translate Meta's status values into domain statuses
+        and perform an atomic state transition.
         """
         status_mapping = {
             "sent": CouponStatus.SENT,
@@ -119,13 +132,6 @@ class CouponManager:
         if new_status is None:
             return False
 
-        coupon = self.repository.get_by_wamid(wamid)
-
-        if coupon is None:
-            return False
-
-        # Don't allow delayed webhook events to undo redemption
-        # or move a coupon backwards in its lifecycle.
         allowed_transitions = {
             CouponStatus.ACCEPTED: {
                 CouponStatus.SENT,
@@ -143,12 +149,16 @@ class CouponManager:
             },
         }
 
-        if new_status not in allowed_transitions.get(coupon.status, set()):
-            return False
+        allowed_from = {
+            current_status
+            for current_status, transitions in allowed_transitions.items()
+            if new_status in transitions
+        }
 
-        return self.repository.update_status_by_wamid(
+        return self.repository.transition_status_by_wamid(
             wamid,
             new_status,
+            allowed_from,
         )
 
     def redeem(self, phone: str) -> str:
