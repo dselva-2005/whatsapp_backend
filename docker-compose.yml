@@ -11,6 +11,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./static:/app/static
+      - ./data:/app/data
     networks:
       - whatsapp_net
 
@@ -24,6 +25,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./static:/app/static
+      - ./data:/app/data
     networks:
       - whatsapp_net
 
