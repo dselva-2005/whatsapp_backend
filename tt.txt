@@ -1,0 +1,76 @@
+diff --git a/app/config.py b/app/config.py
+index 546dfc2..468b614 100644
+--- a/app/config.py
++++ b/app/config.py
+@@ -8,13 +8,25 @@ class Config:
+ 
+     # Meta WhatsApp Cloud API
+     META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "")
+-    # META_PHONE_NUMBER_ID = os.getenv("META_PHONE_NUMBER_ID", "")
+     META_API_VERSION = os.getenv("META_API_VERSION", "")
+ 
+     # Application
+     PORT = int(os.getenv("PORT", 8000))
+     BASE_URL = os.getenv("BASE_URL", "https://allspray.in")
+ 
+-    # Redis
++    # Redis connection
+     REDIS_HOST = os.getenv("REDIS_HOST", "redis")
+     REDIS_PORT = int(os.getenv("REDIS_PORT", 6379))
++
++    # Redis Streams
++    REDIS_STREAM = "whatsapp_tasks"
++    REDIS_CONSUMER_GROUP = "whatsapp_workers"
++    REDIS_DEAD_LETTER_STREAM = "whatsapp_tasks:dead"
++
++    # Consumer settings
++    REDIS_BATCH_SIZE = 10
++    REDIS_BLOCK_MS = 5000
++    REDIS_CLAIM_IDLE_MS = 60000
++
++    # Retry policy
++    MAX_TASK_ATTEMPTS = 5
+diff --git a/app/tasks/queue.py b/app/tasks/queue.py
+index 4a03c69..6b28b88 100644
+--- a/app/tasks/queue.py
++++ b/app/tasks/queue.py
+@@ -1,3 +1,4 @@
++
+ import redis
+ 
+ from app.config import Config
+@@ -5,19 +6,23 @@ from app.messaging.request import MessageRequest
+ from app.messaging.queue.serializer import QueueSerializer
+ 
+ 
+-QUEUE = "whatsapp_tasks"
+-
+ serializer = QueueSerializer()
+ 
+-def get_redis():
+-    return redis.Redis(
+-        host=Config.REDIS_HOST,
+-        port=Config.REDIS_PORT,
+-        decode_responses=True
+-    )
++redis_client = redis.Redis(
++    host=Config.REDIS_HOST,
++    port=Config.REDIS_PORT,
++    decode_responses=True,
++    socket_connect_timeout=5,
++    socket_timeout=5,
++    health_check_interval=30,
++    max_connections=50,
++)
+ 
+ 
+-def enqueue(request: MessageRequest) -> int:
++def enqueue(request: MessageRequest) -> str:
+     payload = serializer.serialize(request)
+-    redis_client = get_redis()
+-    return redis_client.rpush(QUEUE, payload)
++
++    return redis_client.xadd(
++        Config.REDIS_STREAM,
++        {"payload": payload},
++    )

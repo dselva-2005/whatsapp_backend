@@ -1,3 +1,4 @@
+
 import redis
 
 from app.config import Config
@@ -5,19 +6,23 @@ from app.messaging.request import MessageRequest
 from app.messaging.queue.serializer import QueueSerializer
 
 
-QUEUE = "whatsapp_tasks"
-
 serializer = QueueSerializer()
 
-def get_redis():
-    return redis.Redis(
-        host=Config.REDIS_HOST,
-        port=Config.REDIS_PORT,
-        decode_responses=True
-    )
+redis_client = redis.Redis(
+    host=Config.REDIS_HOST,
+    port=Config.REDIS_PORT,
+    decode_responses=True,
+    socket_connect_timeout=5,
+    socket_timeout=5,
+    health_check_interval=30,
+    max_connections=50,
+)
 
 
-def enqueue(request: MessageRequest) -> int:
+def enqueue(request: MessageRequest) -> str:
     payload = serializer.serialize(request)
-    redis_client = get_redis()
-    return redis_client.rpush(QUEUE, payload)
+
+    return redis_client.xadd(
+        Config.REDIS_STREAM,
+        {"payload": payload},
+    )
