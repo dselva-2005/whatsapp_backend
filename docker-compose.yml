@@ -1,3 +1,5 @@
+
+services:
   app:
     build: .
     ports:
@@ -26,3 +28,13 @@
       - ./data:/app/data
     networks:
       - whatsapp_net
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    networks:
+      - whatsapp_net
+
+networks:
+  whatsapp_net:
+    driver: bridge
