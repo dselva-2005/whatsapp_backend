@@ -17,8 +17,9 @@ def create_app():
     )
     app.config.from_object(Config)
     
-
+    print("DATABASE INITIALIZATION STARTING")
     init_db()
+    print("DATABASE INITIALIZATION COMPLETED")
 
     app.register_blueprint(webhook_bp)
     app.register_blueprint(admin_bp)
